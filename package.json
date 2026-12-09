@@ -65,5 +65,8 @@
 		"eslint": "^9.39.5",
 		"globals": "^17.14.0",
 		"typescript": "^5.9.3"
+	},
+	"overrides": {
+		"cross-spawn@>=7.0.0 <7.1.1": "^7.1.2"
 	}
 }
