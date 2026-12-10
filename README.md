@@ -25,7 +25,7 @@
 
 ---
 
-> `@three-ws/pumpfun-mcp` is a free, read-only [Model Context Protocol](https://modelcontextprotocol.io) server for **pump.fun** and **Solana**. It gives Claude, or any MCP client, live token discovery, on-chain bonding-curve and holder analysis, creator fee-claim tracking, Solana Name Service resolution, KOL signals, read-only swap quotes, and shareable live 3D token snapshots. Every Solana RPC and pump.fun API call runs server-side on the canonical [three.ws](https://three.ws) backend, so the data is live and on-chain while the client stays zero-config: **no API keys, no RPC URL, no wallet.**
+> A free, read-only [Model Context Protocol](https://modelcontextprotocol.io) server for **pump.fun** and **Solana**. It gives Claude — or any MCP client — live token discovery, on-chain bonding-curve and holder analysis, creator fee-claim tracking, Solana Name Service resolution, KOL signals, read-only swap quotes, and shareable live 3D token snapshots. Every Solana RPC and pump.fun API call runs server-side on the canonical [three.ws](https://three.ws) backend, so the data is live and on-chain while the client stays zero-config: **no API keys, no RPC URL, no wallet.**
 
 ## Install
 
@@ -74,11 +74,13 @@ The server speaks stdio JSON-RPC — your MCP client spawns it via the `npx` com
 
 ## Tools
 
-All tools are **read-only** — nothing signs or sends a transaction. `pumpfun_quote_swap` only quotes; `pumpfun_vanity_mint` returns a keypair for you to use yourself.
+All tools are **read-only** — nothing signs or sends a transaction. `pumpfun_quote_swap` only quotes; `pumpfun_vanity_mint` returns a keypair for you to use yourself, generated on your machine.
 
-**Six tools are indexer-gated.** `search_tokens`, `get_trending_tokens`, `get_new_tokens`, `get_graduated_tokens`, `get_king_of_the_hill`, and `get_creator_profile` need a pump.fun indexer (`PUMPFUN_BOT_URL`). The hosted endpoint at `three.ws/api/pump-fun-mcp` has none configured, so it filters those six out of `tools/list` and they will not appear when you connect to it; set the env var on your own deployment and they return with no code change. Everything else, including `get_token_trades`, works off on-chain data with no indexer. Call `pumpfun_bot_status` to see which side you are on. Note that without the indexer `get_token_details` returns SPL account facts only (`name`, `symbol`, and `uri` come back `null`).
+**Four tools are indexer-gated.** `search_tokens`, `get_graduated_tokens`, `get_king_of_the_hill`, and `get_creator_profile` need a pump.fun indexer (`PUMPFUN_BOT_URL`). The hosted endpoint at `three.ws/api/pump-fun-mcp` has none configured, so it filters those four out of `tools/list` and they will not appear when you connect to it; set the env var on your own deployment and they return with no code change. Everything else, including `get_token_trades`, works off on-chain data with no indexer. Call `pumpfun_bot_status` to see which side you are on. Note that without the indexer `get_token_details` returns SPL account facts only (`name`, `symbol`, and `uri` come back `null`).
 
-The hosted endpoint also serves three tools the table below does not list: `get_coin_intel`, `get_oracle_conviction`, and `pumpfun_upload_metadata`.
+The hosted endpoint also serves `get_coin_intel` and `get_oracle_conviction`, which the bridge passes through although the table below does not list them.
+
+**The bridge enforces read-only.** It exposes a backend tool only when the tool is annotated `readOnlyHint: true` (the backend's annotation, or the bundled one for tools it knows), and refuses to forward a call to any tool it does not list. The backend's `pumpfun_upload_metadata` writes to IPFS and needs an API key, so it is never exposed here.
 
 | Tool                       | What it does                                                                                                                                                                                                                                                                          |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -98,7 +100,7 @@ The hosted endpoint also serves three tools the table below does not list: `get_
 | `pumpfun_first_claims`     | First-ever creator claims — a cash-out signal.                                                                                                                                                                                                                                        |
 | `pumpfun_quote_swap`       | Read-only PumpSwap AMM swap quote for a graduated coin (no signing). Prices on vault + signed, often negative, `virtual_quote_reserves`.                                                                                                                                                                                                                   |
 | `pumpfun_watch_whales`     | Collect large trades on a token over a short window.                                                                                                                                                                                                                                  |
-| `pumpfun_vanity_mint`      | Grind a vanity Solana keypair (secret returned to caller, never stored).                                                                                                                                                                                                              |
+| `pumpfun_vanity_mint`      | Grind a vanity Solana keypair **locally**: the secret key is generated in this process and returned only to the caller, never sent to a server or stored. 60 s limit; keep patterns to 3-4 base58 characters. |
 | `sns_resolve`              | Resolve a `.sol` domain to its owner wallet.                                                                                                                                                                                                                                          |
 | `sns_reverseLookup`        | Reverse-lookup a wallet to its primary `.sol` domain.                                                                                                                                                                                                                                 |
 | `social_cashtag_sentiment` | Deterministic lexicon sentiment over supplied posts.                                                                                                                                                                                                                                  |
@@ -152,17 +154,22 @@ backend has an indexer configured.
 
 ## Configuration
 
-No configuration is required. One optional override exists:
+No configuration is required. Two optional overrides exist:
 
-| Env var           | Default                             | Purpose                                                   |
-| ----------------- | ----------------------------------- | --------------------------------------------------------- |
-| `PUMPFUN_MCP_URL` | `https://three.ws/api/pump-fun-mcp` | Backend endpoint. Override only to self-host the handler. |
+| Env var                | Default                               | Purpose                                                   |
+| ---------------------- | ------------------------------------- | --------------------------------------------------------- |
+| `PUMPFUN_MCP_URL`      | `https://three.ws/api/pump-fun-mcp`   | Backend endpoint. Override only to self-host the handler. |
+| `PUMPFUN_IPFS_GATEWAY` | `https://gateway.pinata.cloud/ipfs/`  | IPFS gateway `pumpfun_token_3d` uses for `ipfs://` links and for links on retired public gateways (`ipfs.io`, `dweb.link`, `cloudflare-ipfs.com`, ...). Must be a public `https` URL. |
+
+`PUMPFUN_MCP_URL` must be an `http(s)` URL. Logs and error messages print only its origin, so credentials, query-string keys or path tokens in it are never echoed.
 
 ## How it works
 
 This package is a small stdio ↔ HTTP bridge. It forwards MCP `tools/call` requests to the canonical three.ws pump.fun JSON-RPC backend, which performs the actual Solana RPC reads and pump.fun API queries. That keeps one authoritative implementation, ships no secrets to clients, and means the tool surface stays current automatically.
 
-`pumpfun_token_3d` is a **native** tool: it runs in-process, orchestrating several backend reads (metadata + bonding curve + holders) and resolving the token logo from its on-chain metadata URI, then returns a deep-link into the three.ws 3D viewer. It needs no extra keys and adds no new backend dependency.
+`pumpfun_token_3d` is a **native** tool: it runs in-process, orchestrating several backend reads (metadata + bonding curve + holders) and resolving the token logo from its on-chain metadata URI, then returns a deep-link into the three.ws 3D viewer. It needs no extra keys and adds no new backend dependency. The metadata URI is chosen by the token's creator, so it is fetched only from a public HTTPS host (no IP literals, no local or private names, redirects re-checked, 256 KiB cap).
+
+`pumpfun_vanity_mint` is also native, and replaces the backend tool of the same name: a secret key generated on a remote server is a secret key that server has seen, so the keypair is ground locally with `node:crypto`.
 
 ## Errors
 
@@ -173,44 +180,16 @@ Failures surface as MCP tool errors (`isError: true`) with the real cause — ne
 | `Backend request failed: …` | The bridge could not reach the backend (network, non-2xx, bad JSON). | Check connectivity / `PUMPFUN_MCP_URL`; safe to retry. |
 | `[-32602] …` | Invalid argument (e.g. `pumpfun_token_3d` without a `mint`). | Fix the argument named in the message. |
 | `[-32004] no on-chain data for <mint>: …` | `pumpfun_token_3d` found no metadata, curve, or holder data for the mint. | Verify the mint address and network (`mainnet`/`devnet`). |
-| `[<code>] <message>` | Any other backend JSON-RPC error (unknown tool, indexer unavailable, on-chain read failure), passed through verbatim. | The message states the upstream cause; transient indexer errors are safe to retry. |
+| `[<code>] <message>` | Any other backend JSON-RPC error (indexer unavailable, on-chain read failure), passed through verbatim. | The message states the upstream cause; transient indexer errors are safe to retry. |
+
+Calling a tool this server does not list is a JSON-RPC protocol error (`-32602 Unknown tool: <name>`), not a tool result, and nothing is sent to the backend.
 
 `pumpfun_token_3d` degrades gracefully: if only some of its three source reads succeed it still returns a snapshot, marking the missing parts (`no holder data available`, `no bonding-curve data available`) — it errors only when all three fail.
 
 ## Requirements
 
-- Node.js 22.20 or later on the 22 line, or 24.5 or later (from `engines`).
+- Node.js **>= 20** (from `engines`).
 - No API keys, RPC URL, or wallet. Outbound HTTPS to the three.ws backend (or your `PUMPFUN_MCP_URL`).
-
-## FAQ
-
-### How do I add pump.fun data to Claude Code, Claude Desktop or Cursor?
-
-For Claude Code run `claude mcp add pumpfun -- npx -y @three-ws/pumpfun-mcp`. For Claude Desktop, Cursor or any other client, add an `mcpServers` entry with command `npx` and args `["-y", "@three-ws/pumpfun-mcp"]`, then restart the client. Nothing else needs installing.
-
-### Do I need an API key, an RPC URL or a wallet?
-
-No. The package is a stdio bridge that forwards each tool call to the three.ws backend at `https://three.ws/api/pump-fun-mcp`, which makes the Solana RPC and pump.fun reads server-side. It only needs outbound HTTPS, and it is free.
-
-### Can it buy, sell or launch tokens?
-
-No. Every tool is read-only and nothing signs or sends a transaction. `pumpfun_quote_swap` only returns a quote for a graduated coin, and `pumpfun_vanity_mint` returns a keypair for you to use yourself without storing the secret.
-
-### Why are search_tokens and get_trending_tokens missing from my tool list?
-
-Six tools (`search_tokens`, `get_trending_tokens`, `get_new_tokens`, `get_graduated_tokens`, `get_king_of_the_hill` and `get_creator_profile`) need a pump.fun indexer that the hosted backend does not have configured, so it hides them. Run your own backend with `PUMPFUN_BOT_URL` set and point `PUMPFUN_MCP_URL` at it, or call `pumpfun_bot_status` to confirm which mode you are in. The on-chain tools such as `get_bonding_curve`, `get_token_holders` and `get_token_trades` still work.
-
-### Does my query data leave my machine?
-
-Yes, to the backend. Every tool call (including the mint addresses and wallets you ask about) is sent over HTTPS to `https://three.ws/api/pump-fun-mcp`, or to the URL in `PUMPFUN_MCP_URL` if you set one. Nothing is signed locally because nothing here needs a private key.
-
-### How is it different from @three-ws/mcp-server?
-
-`@three-ws/pumpfun-mcp` is free and read-only and covers pump.fun and Solana data. `@three-ws/mcp-server` is the paid, x402-settled three.ws MCP for text-to-3D, avatars, pose seeds, agent reputation and a paid `pump_snapshot`.
-
-### What does "Backend request failed" mean and how do I fix it?
-
-The bridge could not reach the backend: a network failure, a non-2xx response or invalid JSON. Check your connection and any `PUMPFUN_MCP_URL` you set, then retry, since the failure is safe to repeat. If the backend is unreachable at startup, the server still starts and advertises its bundled tool list.
 
 ## Related
 
@@ -231,3 +210,42 @@ The bridge could not reach the backend: a network failure, a non-2xx response or
     <a href="https://three.ws">Website</a> · <a href="https://three.ws/changelog">Changelog</a> · <a href="https://github.com/nirholas/three.ws">GitHub</a>
   </sub>
 </p>
+
+<!-- three.ws:growth -->
+## Support the project
+
+If pumpfun-mcp saves you time, **[star it on GitHub](https://github.com/nirholas/pumpfun-mcp)**. Stars are how other developers and AI agents find the repositories worth trusting, and they cost you one click.
+
+Know someone who would use it? [Post on X](https://twitter.com/intent/tweet?text=pumpfun-mcp%3A%20Free%2C%20read-only%20pump.fun%20%2B%20Solana%20MCP%20server%3A%20token%20discovery%2C%20on-chain%20bonding-curve%20%26%20holder&url=https%3A%2F%2Fgithub.com%2Fnirholas%2Fpumpfun-mcp) · [Share on Bluesky](https://bsky.app/intent/compose?text=pumpfun-mcp%3A%20Free%2C%20read-only%20pump.fun%20%2B%20Solana%20MCP%20server%3A%20token%20discovery%2C%20on-chain%20bonding-curve%20%26%20holder%20https%3A%2F%2Fgithub.com%2Fnirholas%2Fpumpfun-mcp) · [Share on LinkedIn](https://www.linkedin.com/sharing/share-offsite/?url=https%3A%2F%2Fgithub.com%2Fnirholas%2Fpumpfun-mcp) · [Submit to Hacker News](https://news.ycombinator.com/submitlink?u=https%3A%2F%2Fgithub.com%2Fnirholas%2Fpumpfun-mcp&t=pumpfun-mcp%3A%20Free%2C%20read-only%20pump.fun%20%2B%20Solana%20MCP%20server%3A%20token%20discovery%2C%20on-chain%20bonding-curve%20%26%20holder) · [Share on Reddit](https://www.reddit.com/submit?url=https%3A%2F%2Fgithub.com%2Fnirholas%2Fpumpfun-mcp&title=pumpfun-mcp%3A%20Free%2C%20read-only%20pump.fun%20%2B%20Solana%20MCP%20server%3A%20token%20discovery%2C%20on-chain%20bonding-curve%20%26%20holder)
+
+## Built for AI agents too
+
+Coding agents and LLM tooling can read this repo directly: [AGENTS.md](./AGENTS.md), [llms.txt](./llms.txt), [llms-full.txt](./llms-full.txt). Point an agent at `https://github.com/nirholas/pumpfun-mcp` and it has the context it needs.
+
+## More from the same author
+
+- [All repositories by nirholas](https://github.com/nirholas/nirholas#readme): the full catalog, grouped by topic
+- [three.ws](https://three.ws): the platform for 3D AI agents with Solana wallets, a skill marketplace and x402 payments
+- Questions or ideas: [open an issue](https://github.com/nirholas/pumpfun-mcp/issues) or [start a discussion](https://github.com/nirholas/pumpfun-mcp/discussions)
+
+## Contributors
+
+[![Contributors](https://contrib.rocks/image?repo=nirholas/pumpfun-mcp)](https://github.com/nirholas/pumpfun-mcp/graphs/contributors)
+
+## Star history
+
+[![Star History Chart](https://api.star-history.com/svg?repos=nirholas/pumpfun-mcp&type=Date)](https://www.star-history.com/#nirholas/pumpfun-mcp&Date)
+
+<!-- /three.ws:growth -->
+
+<!-- three.ws:ecosystem -->
+## Part of three.ws
+
+[three.ws](https://three.ws) is a platform for 3D AI agents with Solana wallets: avatars, a skill marketplace, x402 payments and more than seventy MCP servers. `@three-ws/pumpfun-mcp` is one package from it.
+
+- Documentation site: https://nirholas.github.io/pumpfun-mcp/
+- npm: https://www.npmjs.com/package/@three-ws/pumpfun-mcp
+- Canonical source: https://github.com/nirholas/three.ws (this repository is a generated mirror of `packages/pumpfun-mcp`)
+- Agent-readable summary: [llms.txt](./llms.txt) and [AGENTS.md](./AGENTS.md)
+- Issues and ideas: https://github.com/nirholas/pumpfun-mcp/issues
+<!-- /three.ws:ecosystem -->
