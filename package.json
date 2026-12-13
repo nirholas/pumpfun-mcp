@@ -61,7 +61,7 @@
 	},
 	"devDependencies": {
 		"@eslint/js": "^10.0.1",
-		"@types/node": "^20.19.43",
+		"@types/node": "^26.6.12",
 		"eslint": "^9.39.5",
 		"globals": "^17.14.0",
 		"typescript": "^7.0.2"
